@@ -1,0 +1,65 @@
+name: Build Usage Tracker APK
+
+on:
+  push:
+    branches: [usage-tracker-build]
+    paths:
+      - 'usage-tracker/**'
+      - '.github/workflows/usage-tracker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: usage-tracker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Collect APK
+        run: |
+          find app/build/outputs -name '*.apk' -print
+          APK=$(find app/build/outputs -name '*.apk' -printf '%s %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+          if [ -z "$APK" ]; then echo "No APK found"; exit 1; fi
+          cp "$APK" usage-tracker.apk
+          ls -l usage-tracker.apk
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: usage-tracker-apk
+          path: usage-tracker/usage-tracker.apk
+          if-no-files-found: error
+
+      - name: Publish release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete usage-tracker-v1.0 --yes --cleanup-tag || true
+          gh release create usage-tracker-v1.0 usage-tracker.apk \
+            --target usage-tracker-build \
+            --title "Usage Tracker v1.0" \
+            --notes "Exact WiFi + mobile data usage for Hadi's P30. Grant Usage access on first open."
